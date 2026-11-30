@@ -285,6 +285,14 @@
   background: var(--s-chip-hover);
 }
 
+/* "Space group of <mineral>, from its original CIF." above an AMCSD record's group. */
+#symmetryView .sg-from {
+  font-size: 0.9rem;
+  color: var(--s-muted);
+  text-align: center;
+  margin: 0 0 0.75rem;
+}
+
 /* Two left-aligned columns, the pair of them centered under the title, so both edges stay straight. */
 #symmetryView .sg-facts {
   display: grid;

@@ -1,5 +1,6 @@
 // The symmetry page: every space group in the ODR symmetry database, and one group's symmetry
-// operators. With ?UUID=<record uuid> in the URL it shows that group; without one, the list of
+// operators. With ?UUID=<record uuid> in the URL it shows that group (for an AMCSD record's UUID,
+// the group the record is in, see showAmcsdRecord); without one, the list of
 // all groups, under headers for their crystal system and point group, one row per space group
 // number. The data comes through the server (server.js /api/symmetry, or the plugin's REST
 // routes when the WordPress plugin passes them in odrRruffSymmetry), which holds the API token.
@@ -8,6 +9,9 @@
 const config = window.odrRruffSymmetry || {};
 const INDEX_URL = config.indexUrl || '/api/symmetry';
 const RECORD_URL = config.recordUrl || '/api/symmetry/record/';
+// An AMCSD record and its CIF files, the same routes the viewer uses.
+const AMCSD_RECORD_URL = config.amcsdRecordUrl || '/api/record/';
+const FILE_URL = config.fileUrl || '/api/file/';
 
 // The number after a ":" in a space group name (data/SpaceGroupData.txt). The monoclinic
 // settings 1, 2, 3 are shown by number with the axis their 2-fold axis is parallel to; the
@@ -216,7 +220,7 @@ function operatorTable(title, formLabel, texts, matrices, withOrder) {
   </section>`;
 }
 
-function renderDetail(record, groups) {
+function renderDetail(record, groups, from) {
   const f = fieldValues(record);
   const name = f.SpaceGroupName || '';
   const { symbol, setting, shift } = parseName(name);
@@ -245,6 +249,7 @@ function renderDetail(record, groups) {
 
   view.innerHTML = `
     <nav class="sg-back"><a href="${escapeHtml(homeUrl(number))}">&larr; All space groups</a></nav>
+    ${from ? `<p class="sg-from">${from}</p>` : ''}
     <section class="sg-about">
       <h1>${symbolHtml(symbol)}</h1>
       <dl class="sg-facts">${facts}</dl>
@@ -269,6 +274,97 @@ function alignColumns() {
   for (const row of heads) row.forEach((th, i) => th.style.setProperty('width', `${Math.ceil(widths[i])}px`, 'important'));
 }
 
+// --- An AMCSD record's space group ---
+// ?UUID= can also be an AMCSD record (the "Symmetry" button on its page): the page reads the
+// record's space group from its CIF (original, then minimal) with cif.js, or else from the
+// cell line of its AMC file, and shows that entry of the list: the setting from the cell
+// angles, and a starred entry when the structure is given with a shifted origin.
+
+const sameShift = (p, q) => p && q && p.every(([n, d], i) => n * q[i][1] === q[i][0] * d);
+
+// The list's name for `name` in `setting` ('' for none), at origin shift p (null for none).
+// A shift the list has no starred entry for gives the plain entry and a note.
+function listName(name, setting, p, groups) {
+  const key = name + (setting ? `:${setting}` : '');
+  if (!p || p.every(([n]) => n === 0)) return { key };
+  const starred = groups.find(g => g.name.startsWith(`*${key}[`) &&
+    sameShift(SpaceGroupSymmetry.parseOriginShift(g.name.slice(g.name.indexOf('['))), p));
+  if (starred) return { key: starred.name };
+  return { key, note: `its origin is shifted by (${p.map(SpaceGroupSymmetry.formatShiftValue).join(', ')}), which the list has no entry for` };
+}
+
+// The group from one CIF's text: { name, setting, p } as amcSpaceGroupFromCif works it out.
+function groupFromCif(text) {
+  const data = parseCIF(text);
+  const angle = tag => (getTag(data, tag) || '').replace(/\(\d+\)$/, '');
+  const cell = { alpha: angle('_cell_angle_alpha'), beta: angle('_cell_angle_beta'), gamma: angle('_cell_angle_gamma') };
+  if (!cell.alpha || !cell.beta || !cell.gamma) throw new Error('no cell angles');
+  const { symbol, setting, shiftLine } = amcSpaceGroupFromCif(data, resolveSpaceGroup(data), cell);
+  return { name: symbol.replace(/^\*|:.*$/g, ''), setting, p: shiftLine ? SpaceGroupSymmetry.parseOriginShift(shiftLine) : null };
+}
+
+// The group from the first cell line of an AMC file ("a b c alpha beta gamma group", a
+// starred group's shift on the line after it).
+function groupFromAmc(text) {
+  const S = SpaceGroupSymmetry;
+  const lines = normalizeMinusSigns(text).split(/\r?\n/).map(l => l.trim());
+  const at = lines.findIndex(l => /^(-?[\d.]+\s+){6}\S+$/.test(l));
+  if (at === -1) throw new Error('no cell line');
+  const [, , , alpha, beta, gamma, raw] = lines[at].split(/\s+/);
+  const name = raw.replace(/^\*/, '');
+  const settings = S.groupSettings(SPACE_GROUP_GENERATORS, name);
+  if (!settings.length) throw new Error(`${name} is not in the space group list`);
+  const setting = S.settingFromCell({ alpha, beta, gamma }, settings);
+  if (!settings.includes(setting)) throw new Error(S.missingSettingMessage(name, setting, settings));
+  const p = raw.startsWith('*') ? S.parseOriginShift(lines[at + 1]) : null;
+  // A shift that can't be read still leaves the group itself, shown at its default origin.
+  const note = raw.startsWith('*') && !p ? `its origin shift "${lines[at + 1] || ''}" could not be read` : '';
+  return { name, setting, p, note };
+}
+
+// The record's space group: { name, setting, p, source }, from the first source that gives one.
+async function amcsdGroup(record) {
+  const field = name => (record.fields || []).find(f => f.field_name === name);
+  const file = name => { const f = field(name); return f && Array.isArray(f.files) ? f.files[0] : undefined; };
+  const sources = [
+    ['original CIF', () => file('Original CIF') && getJson(FILE_URL + encodeURIComponent(file('Original CIF').file_uuid)).then(r => r.text), groupFromCif],
+    ['minimal CIF', async () => (field('Minimal CIF Contents') || {}).value ||
+      (file('Minimal CIF') && (await getJson(FILE_URL + encodeURIComponent(file('Minimal CIF').file_uuid))).text), groupFromCif],
+    ['AMC file', async () => (field('AMC File Contents') || {}).value, groupFromAmc],
+  ];
+  const problems = [];
+  for (const [source, getText, read] of sources) {
+    try {
+      const text = await getText();
+      if (!text) continue;
+      return { ...read(text), source };
+    } catch (err) {
+      problems.push(`${source}: ${err.message}`);
+    }
+  }
+  throw new Error(`Could not work out the record's space group${problems.length ? ` (${problems.join('; ')})` : ''}.`);
+}
+
+async function showAmcsdRecord(uuid, groups) {
+  const record = await getJson(AMCSD_RECORD_URL + encodeURIComponent(uuid));
+  const amcsd = ((record.fields || []).find(f => f.field_name === 'database_code_amcsd') || {}).value;
+  const mineral = ((record.fields || []).find(f => f.field_name === 'Mineral') || {}).value;
+  const recordLabel = escapeHtml([mineral, amcsd && `AMCSD ${amcsd}`].filter(Boolean).join(', ') || `record ${uuid}`);
+  const group = await amcsdGroup(record);
+  const { name, setting, p, source } = group;
+  const listed = listName(name, setting, p, groups);
+  const { key } = listed;
+  const note = group.note || listed.note;
+  const entry = groups.find(g => g.name === key);
+  const from = `Space group of ${recordLabel}, from its ${escapeHtml(source)}${note ? ` (${escapeHtml(note)})` : ''}.`;
+  if (!entry) {
+    const number = Number(Object.keys(SPACE_GROUP_TABLE).find(n => SPACE_GROUP_TABLE[n].includes(name))) || 0;
+    showStatus(`${from} ${escapeHtml(key)} is not in the symmetry database. <a href="${escapeHtml(homeUrl(number))}">See space group${number ? ` ${number}` : 's'}</a>.`, true);
+    return;
+  }
+  renderDetail(await getJson(RECORD_URL + encodeURIComponent(entry.uuid)), groups, from);
+}
+
 async function init() {
   if (!view) return;
   const uuid = new URLSearchParams(location.search).get('UUID');
@@ -279,12 +375,18 @@ async function init() {
   showStatus('Loading…');
   try {
     if (uuid) {
-      // The list only fills in the other symbols for the same number, so the page works without it.
-      const [record, index] = await Promise.all([
-        getJson(RECORD_URL + encodeURIComponent(uuid)),
-        getJson(INDEX_URL).catch(() => null),
-      ]);
-      renderDetail(record, index && index.groups);
+      // A UUID in the list is a symmetry record; any other is taken as an AMCSD record.
+      // Without the list, the symmetry record is tried first.
+      const index = await getJson(INDEX_URL).catch(() => null);
+      const groups = index && index.groups;
+      const inList = groups && groups.some(g => g.uuid === uuid.toLowerCase());
+      if (inList) {
+        renderDetail(await getJson(RECORD_URL + encodeURIComponent(uuid)), groups);
+      } else if (groups) {
+        await showAmcsdRecord(uuid, groups);
+      } else {
+        renderDetail(await getJson(RECORD_URL + encodeURIComponent(uuid)), null);
+      }
     } else {
       renderIndex((await getJson(INDEX_URL)).groups || []);
     }
