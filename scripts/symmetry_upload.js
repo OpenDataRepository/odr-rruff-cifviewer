@@ -32,6 +32,9 @@
 //                                                      records (--all for every group); add
 //                                                      --create to make records for groups that
 //                                                      have none yet (except SKIP_GROUPS)
+//   node scripts/symmetry_upload.js --delete 37        permanently delete the record of a
+//                                                      group removed from the .txt (see
+//                                                      RETIRED_GROUP_IDS in space_group_csv.js)
 // Options: --group <GroupID> or --limit <n> to only take some groups; --gap <ms> to space API
 // calls further apart than MIN_REQUEST_GAP_MS (e.g. --gap 3000 when the server is busy);
 // --start <GroupID> to resume from that group; --no-fetch (with --send) to skip the bulk fetch
@@ -319,6 +322,32 @@ async function createRecord(groupId) {
   return recordUuid;
 }
 
+// Permanently deletes the record of a group taken out of SpaceGroupData.txt:
+// DELETE record/<record_uuid> (https://docs.odr.io/odr-search-api-v-4/record-record-uuid).
+// Refuses a GroupID that is still in the CSVs, and fetches the record first to check that its
+// GroupID field matches. The record is then dropped from RECORD_UUIDS_FILE.
+async function deleteRecord(groupId) {
+  if (buildPayloads().some(p => p.GroupID === groupId)) {
+    throw new Error(`GroupID ${groupId} is still in the CSVs - remove its line from SpaceGroupData.txt and rerun space_group_csv.js first`);
+  }
+  const list = readJson(RECORD_UUIDS_FILE, 'run --list first');
+  const entry = list.find(r => String(r.external_id) === groupId);
+  if (!entry) throw new Error(`No record for GroupID ${groupId} in ${RECORD_UUIDS_FILE}`);
+  const auth = await getToken();
+  const record = await (await apiFetch(RECORD_URL + encodeURIComponent(entry.unique_id),
+    { headers: { Authorization: `Bearer ${auth}` } })).json();
+  const field = name => String((record.fields || []).find(f => f.field_name === name)?.value ?? '');
+  if (field('GroupID') !== groupId) {
+    throw new Error(`Record ${entry.unique_id} has GroupID "${field('GroupID')}", not ${groupId} - not deleted`);
+  }
+  const res = await apiFetch(`${API_BASE}/record/${encodeURIComponent(entry.unique_id)}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth}` },
+  });
+  console.log(`Deleted record ${entry.unique_id} (GroupID ${groupId}, ${field('SpaceGroupName')}): HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+  fs.writeFileSync(RECORD_UUIDS_FILE, JSON.stringify(list.filter(r => r !== entry), null, 2));
+}
+
 // The SEND_FIELDS whose value in the record differs from the payload's ('' counts as empty).
 const fieldsToSend = (payload, record, fieldUuids) => Object.entries(SEND_FIELDS)
   .filter(([key, name]) => storedValue(record, fieldUuids[name]) !== payload.fields[key])
@@ -412,6 +441,8 @@ async function main() {
   if (args.includes('--fields')) return readFields();
   const readUuid = argValue(args, '--read');
   if (readUuid) return readRecord(readUuid);
+  const deleteId = argValue(args, '--delete');
+  if (deleteId) return deleteRecord(deleteId);
 
   let payloads = buildPayloads();
   const group = argValue(args, '--group');

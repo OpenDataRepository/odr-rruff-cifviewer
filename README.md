@@ -133,6 +133,11 @@ rhombohedral ones by hexagonal or rhombohedral axes (`:4`, `:5`). Each symbol
 links to the same page with `?UUID=<record uuid>`, which shows that group's
 generators, symmetry operators and reciprocal space operators.
 
+`?UUID=` can also be an AMCSD record's UUID (the Symmetry button on an AMCSD
+record links here that way). The page then opens that record's space group: read
+from its original CIF, else its minimal CIF, else the cell line of its AMC file,
+with the setting from the cell angles and a starred entry for a shifted origin.
+
 Put this shortcode on its own page:
 
 ```
