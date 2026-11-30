@@ -33,6 +33,7 @@ ${read('spacegroups.js')}
 ${read('symmetry.js')}
 ${read('spacegroupdata.js')}
 ${read('unitcell.js')}
+${read('cif.js')}
 ${read('app.js').replace(/^function setupDropZone[\s\S]*?^}\r?\n/m, 'function setupDropZone() {}\n')}
 ${read('amc2cif.js')}
 return { parseCIF, unitCellFromCif, unitCellFromAmc, isAmcCellLine, parseAmcCellLine, UnitCell };`)();

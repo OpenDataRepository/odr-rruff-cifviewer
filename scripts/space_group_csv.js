@@ -51,6 +51,12 @@
 // To add or fix space groups, edit the .txt (one group per line, same format:
 // name, then "order 'x,y,z'" pairs) and rerun. Bad lines are reported with their line number.
 // GroupIDs follow line order, so add new groups at the end to keep existing IDs unchanged.
+// To remove a group, delete its line and add its GroupID to RETIRED_GROUP_IDS, so the groups
+// after it keep theirs (the ODR symmetry records are matched to groups by GroupID).
+const RETIRED_GROUP_IDS = {
+  37: 'P2_1/c:1 (same generators as P2/m:1)',
+  154: 'C2_1/d',
+};
 
 const fs = require('fs');
 const path = require('path');
@@ -139,7 +145,8 @@ lines.forEach((line, i) => {
     errors.push(`Line ${lineNo} (${symbol}): ${e.message}`);
     return;
   }
-  const id = groups.length + 1;
+  let id = (groups.length ? groups[groups.length - 1].id : 0) + 1;
+  while (RETIRED_GROUP_IDS[id]) id++;
   const twin = star ? name + (setting ? `:${setting}` : '') : '';
   groups.push({ id, lineNo, symbol, name, twin, origin, lattice, gens: parsed, ops, opCount: ops.length });
   parsed.forEach((g, k) => generators.push([id, k + 1, g.order, g.op, g.matrix]));
