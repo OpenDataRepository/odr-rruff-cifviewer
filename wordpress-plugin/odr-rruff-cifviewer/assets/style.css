@@ -816,49 +816,56 @@
   from { transform: scale(0.96); opacity: 0; }
 }
 
-/* Collapsible sections (app.js setupCollapsibleSections): the title opens and
-   closes its section, with a chevron at its right end pointing down when the
-   section is closed and up when it is open. */
-.cif-viewer-app .section-controls {
+/* Folder tabs (app.js setupFolderTabs): a row of tabs above the converter's
+   sections, and only the chosen section's card shows, joined to its tab like an
+   open folder. The section's own title is left out: its tab names it. */
+.cif-viewer-app .folder-tabs {
   display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+  gap: 0.3rem;
 }
 
-.cif-viewer-app .section-toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
+.cif-viewer-app .folder-tab {
+  margin: 0;
+  padding: 0.6rem 1.25rem;
+  min-height: 0;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  background: #d9e5f1;
+  color: #35506e;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-transform: none;
+  letter-spacing: normal;
+  box-shadow: none;
   cursor: pointer;
-  user-select: none;
 }
 
-.cif-viewer-app .section-toggle::after {
-  content: '';
-  flex: none;
-  margin-left: auto;
-  margin-right: 0.25rem;
-  width: 0.45em;
-  height: 0.45em;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: translateY(0.1em) rotate(-135deg);
-  transition: transform 0.15s;
+.cif-viewer-app .folder-tab:hover {
+  background: #e6eef7;
 }
 
-.cif-viewer-app .collapsed > .section-toggle::after {
-  transform: translateY(-0.15em) rotate(45deg);
+.cif-viewer-app .folder-tab.active {
+  background: #f1f6fb;
+  color: #1f3550;
 }
 
-.cif-viewer-app .collapsed > .section-toggle {
-  margin-bottom: 0;
+.cif-viewer-app .folder-tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px rgba(59, 111, 216, 0.45);
 }
 
-.cif-viewer-app .collapsed > .section-body {
+.cif-viewer-app .folder-tab[hidden],
+.cif-viewer-app #panel.has-folder-tabs > div:not(.active-tab):not(#apiSection) {
   display: none;
 }
 
-.cif-viewer-app #panel > div.collapsed {
-  padding-bottom: 1.25rem;
+.cif-viewer-app #panel.has-folder-tabs > div.active-tab {
+  border-top-left-radius: 0;
+}
+
+.cif-viewer-app #panel.has-folder-tabs > div.active-tab > h3:first-child {
+  display: none;
 }
