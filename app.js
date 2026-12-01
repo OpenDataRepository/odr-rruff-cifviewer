@@ -954,81 +954,104 @@ function setupEditButton(button) {
 }
 document.querySelectorAll('button[data-edits]').forEach(setupEditButton);
 
-// --- Collapsible sections ---
-// Each converter section folds up under its title, so the page opens as a
-// short list of titles and people open the ones they want. Clicking a title
-// (or Enter/Space on it) opens or closes its section; Expand all / Collapse
-// all do every one. Which sections a viewer has open is remembered in their
-// browser. The AMCSD Record box, shown only when a record can't be loaded,
-// always stays open.
-const OPEN_SECTIONS_KEY = 'cifViewerOpenSections';
+// --- Folder tabs ---
+// The converter's sections sit behind a row of folder tabs, one per section
+// (named by its title), and only the chosen section shows. A section the page
+// keeps hidden until it has something to show (G-Matrix, Unit Cell Atoms) gets
+// its tab when it appears. The chosen tab is remembered in the viewer's browser,
+// and comes back to the front when its section appears later in the load. The
+// AMCSD Record box, shown only when a record can't be loaded, isn't a tab: it
+// stays above the tabs so the problem can't sit unseen behind one.
+const ACTIVE_TAB_KEY = 'cifViewerTab';
 
-function readOpenSections() {
+function readActiveTab() {
   try {
-    return JSON.parse(localStorage.getItem(OPEN_SECTIONS_KEY)) || {};
+    return localStorage.getItem(ACTIVE_TAB_KEY);
   } catch {
-    return {};
+    return null;
   }
 }
 
-function writeOpenSections(open) {
+function writeActiveTab(id) {
   try {
-    localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify(open));
+    localStorage.setItem(ACTIVE_TAB_KEY, id);
   } catch {
-    // Storage blocked (private window): sections still open and close, just aren't remembered.
+    // Storage blocked (private window): tabs still switch, the choice just isn't remembered.
   }
 }
 
-function setupCollapsibleSections() {
+function setupFolderTabs() {
   const panel = document.getElementById('panel');
   if (!panel) return;
-  const open = readOpenSections();
   const sections = [...panel.children].filter(section => section.id && section.id !== 'apiSection'
     && section.firstElementChild && section.firstElementChild.tagName === 'H3');
+  if (!sections.length) return;
 
-  const setOpen = (section, isOpen, remember = true) => {
-    section.classList.toggle('collapsed', !isOpen);
-    section.firstElementChild.setAttribute('aria-expanded', String(isOpen));
-    // A box sized while its section was folded up measured as empty, so it's sized again.
-    if (isOpen) section.querySelectorAll('textarea').forEach(t => { if (t.style.height) autoSizeTextarea(t); });
-    if (remember) {
-      open[section.id] = isOpen;
-      writeOpenSections(open);
+  const bar = document.createElement('nav');
+  bar.className = 'folder-tabs';
+  bar.setAttribute('role', 'tablist');
+  sections[0].before(bar);
+  panel.classList.add('has-folder-tabs');
+
+  const tabs = new Map();
+  let active = null;
+  let wanted = readActiveTab();
+
+  const select = section => {
+    active = section;
+    for (const [s, tab] of tabs) {
+      const on = s === section;
+      s.classList.toggle('active-tab', on);
+      tab.classList.toggle('active', on);
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
     }
+    // A box sized while its section was out of view measured as empty, so it's sized again.
+    if (section) section.querySelectorAll('textarea').forEach(t => { if (t.style.height) autoSizeTextarea(t); });
+  };
+  const shown = () => sections.filter(section => !section.hidden);
+  const refresh = () => {
+    for (const [section, tab] of tabs) tab.hidden = section.hidden;
+    const pick = shown().find(section => section.id === wanted);
+    if (pick) {
+      if (pick !== active) select(pick);
+    } else if (!active || active.hidden) {
+      select(shown()[0] || null);
+    }
+  };
+  const choose = section => {
+    wanted = section.id;
+    writeActiveTab(wanted);
+    select(section);
   };
 
   for (const section of sections) {
-    const title = section.firstElementChild;
-    const body = document.createElement('div');
-    body.className = 'section-body';
-    while (title.nextSibling) body.appendChild(title.nextSibling);
-    section.appendChild(body);
-    title.classList.add('section-toggle');
-    title.tabIndex = 0;
-    title.setAttribute('role', 'button');
-    title.addEventListener('click', () => setOpen(section, section.classList.contains('collapsed')));
-    title.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'folder-tab';
+    tab.id = `${section.id}Tab`;
+    tab.textContent = section.firstElementChild.textContent;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', section.id);
+    section.setAttribute('role', 'tabpanel');
+    section.setAttribute('aria-labelledby', tab.id);
+    tab.addEventListener('click', () => choose(section));
+    tab.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
       event.preventDefault();
-      title.click();
+      const list = shown();
+      const next = list[(list.indexOf(section) + (event.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length];
+      choose(next);
+      tabs.get(next).focus();
     });
-    setOpen(section, open[section.id] === true, false);
+    tabs.set(section, tab);
+    bar.appendChild(tab);
+    new MutationObserver(refresh).observe(section, { attributes: true, attributeFilter: ['hidden'] });
   }
-
-  const controls = document.createElement('div');
-  controls.className = 'section-controls';
-  for (const [label, isOpen] of [['Expand all', true], ['Collapse all', false]]) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'cif-viewer-btn';
-    button.textContent = label;
-    button.addEventListener('click', () => sections.forEach(section => setOpen(section, isOpen)));
-    controls.appendChild(button);
-  }
-  panel.before(controls);
+  refresh();
 }
 
-setupCollapsibleSections();
+setupFolderTabs();
 
 // Runs a submit.js call, showing "Sending..." then the result in `statusId` -
 // shared by every "Send" button so each one only has to say what to send.
