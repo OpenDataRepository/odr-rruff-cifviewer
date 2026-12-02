@@ -146,36 +146,116 @@ function amcHeaderLines({ name, authors, journal, title, extra, locality, code }
   ];
 }
 
-function buildAmcHeader(data, apiRecord, fileName) {
-  const lines = amcHeaderLines(amcHeaderFields(data, apiRecord, fileName));
+// The CIF's data blocks as one view per dataset: each block with its own atom table,
+// merged with the blocks without one (such as a "data_global" block holding the
+// citation), the same way unitCellFromCif reads them. A CIF with no atom table at all
+// is one view of the whole file.
+function cifDatasetViews(data) {
+  const atomBlocks = data.blocks.filter(getAtomSiteLoop);
+  if (atomBlocks.length === 0) return [{ view: data, block: null }];
+  const shared = data.blocks.filter(block => !getAtomSiteLoop(block));
+  const sharedTags = Object.assign({}, ...shared.map(block => block.tags));
+  const sharedLoops = shared.flatMap(block => block.loops);
+  return atomBlocks.map(block => ({
+    view: { tags: { ...sharedTags, ...block.tags }, loops: [...block.loops, ...sharedLoops] },
+    block,
+  }));
+}
 
-  // Cell parameters and space group must come only from the CIF file, not the API.
+// A number from the first of the CIF tags it has, uncertainty dropped, or NaN.
+function cifNumber(data, tags) {
+  for (const tag of tags) {
+    const value = getTag(data, tag);
+    if (value !== undefined) return parseFloat(stripUncertainty(value));
+  }
+  return NaN;
+}
+
+const PRESSURE_TAGS = ['_cell_measurement_pressure', '_diffrn_ambient_pressure'];
+
+// The temperature (K) and pressure (kPa, as CIF gives it) the data was measured at, and
+// the pressure as written, uncertainty included.
+function measurementConditions(data) {
+  return {
+    T: cifNumber(data, ['_cell_measurement_temperature', '_diffrn_ambient_temperature']),
+    P: cifNumber(data, PRESSURE_TAGS),
+    rawP: PRESSURE_TAGS.map(tag => getTag(data, tag)).find(Boolean),
+  };
+}
+
+// A number without float noise or padding zeros (3.50 -> "3.5").
+const plainNumber = value => String(Number(value.toPrecision(6)));
+
+// A CIF pressure in kPa as AMCSD writes it, in GPa with its uncertainty kept:
+// "2900000(200000)" -> "2.9(2)", "300000(120000)" -> "0.30(12)".
+function formatPressureGPa(raw) {
+  const m = String(raw).trim().match(/^([\d.]+)(?:\((\d+)\))?$/);
+  const value = parseFloat(m ? m[1] : raw) / 1e6;
+  if (!m || !m[2]) return plainNumber(value);
+  // The uncertainty applies to the last digit written, so in kPa it's scaled by that digit.
+  const valuePlaces = (m[1].split('.')[1] || '').length;
+  const esd = parseInt(m[2], 10) / 10 ** valuePlaces / 1e6;
+  let places = 0;
+  while (places < 12 && Math.abs(esd * 10 ** places - Math.round(esd * 10 ** places)) > 1e-9) places++;
+  return `${value.toFixed(places)}(${Math.round(esd * 10 ** places)})`;
+}
+
+const ROOM_TEMPERATURE_K = [283, 303];
+const AMBIENT_PRESSURE_KPA = 1000;
+
+// "Note: T = 100 K" / "Note: P = 2.9(2) GPa" for each dataset, as AMCSD writes them.
+// A temperature or pressure is noted when it's away from room conditions, or when the
+// datasets differ in it (a temperature or pressure series notes every step, room
+// conditions included).
+function conditionNotes(conditions) {
+  const differs = key => new Set(conditions.map(c => c[key]).filter(Number.isFinite)).size > 1;
+  const noteT = differs('T');
+  const noteP = differs('P');
+  return conditions.map(({ T, P, rawP }) => {
+    const parts = [];
+    if (Number.isFinite(T) && (noteT || T < ROOM_TEMPERATURE_K[0] || T > ROOM_TEMPERATURE_K[1])) parts.push(`T = ${plainNumber(T)} K`);
+    if (Number.isFinite(P) && (noteP || P > AMBIENT_PRESSURE_KPA)) parts.push(`P = ${formatPressureGPa(rawP)} GPa`);
+    return parts.length ? `Note: ${parts.join(', ')}` : '';
+  });
+}
+
+// The dataset's cell line ("a b c alpha beta gamma spacegroup") and, for a shifted
+// origin, the line after it. Cell parameters and space group come only from the CIF,
+// never the API.
+function amcCellLines(data) {
   const a = getTag(data, '_cell_length_a');
   const b = getTag(data, '_cell_length_b');
   const c = getTag(data, '_cell_length_c');
   const alpha = getTag(data, '_cell_angle_alpha');
   const beta = getTag(data, '_cell_angle_beta');
   const gamma = getTag(data, '_cell_angle_gamma');
-  const sg = resolveSpaceGroup(data);
-  if (a && b && c && alpha && beta && gamma) {
-    // Refinement uncertainty (the "(12)" in "19.840(12)") isn't wanted here.
-    const [a2, b2, c2] = trimSharedZeros([a, b, c]);
-    const [alpha2, beta2, gamma2] = [alpha, beta, gamma].map(stripUncertainty);
-    const { symbol, shiftLine } = amcSpaceGroupFromCif(data, sg, { alpha: alpha2, beta: beta2, gamma: gamma2 });
-    lines.push(`${a2} ${b2} ${c2} ${alpha2} ${beta2} ${gamma2} ${symbol}`.trim());
-    if (shiftLine) lines.push(shiftLine);
-  }
+  if (!(a && b && c && alpha && beta && gamma)) return [];
+  // Refinement uncertainty (the "(12)" in "19.840(12)") isn't wanted here.
+  const [a2, b2, c2] = trimSharedZeros([a, b, c]);
+  const [alpha2, beta2, gamma2] = [alpha, beta, gamma].map(stripUncertainty);
+  const { symbol, shiftLine } = amcSpaceGroupFromCif(data, resolveSpaceGroup(data), { alpha: alpha2, beta: beta2, gamma: gamma2 });
+  return [`${a2} ${b2} ${c2} ${alpha2} ${beta2} ${gamma2} ${symbol}`.trim(), ...(shiftLine ? [shiftLine] : [])];
+}
 
-  // Word-wrap only the header lines built so far (mineral name, authors, journal,
-  // title, locality, database code, cell params) at 80 characters - the atom table
-  // appended below is fixed-width columnar data and must never be wrapped, or its
-  // columns stop lining up.
-  const wrappedLines = lines.flatMap(line => wrapText(toAscii(line), 80));
-
-  const atomDatasetsOutput = buildAtomDatasetsOutput(data);
-  if (atomDatasetsOutput) wrappedLines.push(atomDatasetsOutput);
-
-  return toAscii(wrappedLines.join('\n'));
+// The AMC file for the CIF: every dataset (data block with its own atom table) gets the
+// full header, its own temperature/pressure note, its own cell line and its own atom
+// table, as AMCSD files repeat them. newHeader, when given, replaces the citation for
+// every dataset ({ name, authors, journal, title, locality }, as amcHeaderFields gives
+// them): for a CIF from another paper than the record's own. It has no AMCSD code.
+function buildAmcHeader(data, apiRecord, fileName, newHeader = null) {
+  const datasets = cifDatasetViews(data);
+  const notes = conditionNotes(datasets.map(({ view }) => measurementConditions(view)));
+  const out = datasets.flatMap(({ view, block }, i) => {
+    const fields = newHeader ? { ...newHeader, code: '' } : amcHeaderFields(view, apiRecord, fileName);
+    const lines = [...amcHeaderLines({ ...fields, extra: notes[i] }), ...amcCellLines(view)];
+    // Only the header lines are word-wrapped at 80 characters: the atom table is
+    // fixed-width columns and must never be wrapped.
+    const wrapped = lines.flatMap(line => wrapText(toAscii(line), 80));
+    const table = block && buildAtomTableRows(block);
+    if (table) wrapped.push(...formatAmcAtomTable(table.rows, table.isoLabel));
+    return wrapped;
+  });
+  return toAscii(out.join('\n'));
 }
 
 const ATOM_SITE_TAGS = ['_atom_site_label', '_atom_site_fract_x', '_atom_site_fract_y', '_atom_site_fract_z'];
@@ -536,19 +616,6 @@ function unitCellFromCif(data) {
 // All 12 columns (atom, x, y, z, occ, Uiso, U(1,1)-U(2,3)) are shown.
 const VISIBLE_ATOM_COLUMNS = 12;
 
-// Produced for every block that has its own _atom_site loop - a CIF with a single
-// structural block gets one table, one with multiple separately-refined datasets
-// (e.g. "data_I" and "data_II" for two twin domains) gets one table per block.
-function buildAtomDatasetsOutput(data) {
-  const datasetTables = data.blocks
-    .map(block => buildAtomTableRows(block))
-    .filter(table => table !== null);
-
-  if (datasetTables.length === 0) return '';
-
-  return datasetTables.flatMap(({ rows, isoLabel }) => formatAmcAtomTable(rows, isoLabel)).join('\n');
-}
-
 // One dataset's AMC atom table as lines, header row first and "END" last. rows
 // hold atom, x, y, z, occ, the isotropic term and the six anisotropic terms;
 // isoLabel is "Uiso" or "Biso" and anisoLabel "U" or "B", whichever the
@@ -660,19 +727,52 @@ function renderData(data) {
   currentCellVolume = G ? computeCellVolume(a, b, c, alpha, beta, gamma) : null;
   document.getElementById('cellVolumeDisplay').textContent = currentCellVolume ? `Unit cell volume: ${currentCellVolume.toFixed(4)} Å³` : '';
 
+  renderAmcHeader(data);
+  // The paper-table converter (table2amc.js) takes its header from the same record.
+  document.dispatchEvent(new Event('amcheaderchange'));
+}
+
+function renderAmcHeader(data) {
   const amcHeaderOutput = document.getElementById('amcHeaderOutput');
   const status = document.getElementById('cifToAmcStatus');
   try {
-    amcHeaderOutput.value = buildAmcHeader(data, currentApiRecord, currentFileName);
+    amcHeaderOutput.value = buildAmcHeader(data, currentApiRecord, currentFileName, currentNewHeader());
     status.textContent = '';
   } catch (err) {
     amcHeaderOutput.value = '';
     status.textContent = `Error: ${err.message}`;
   }
   autoSizeTextarea(amcHeaderOutput);
-  // The paper-table converter (table2amc.js) takes its header from the same record.
-  document.dispatchEvent(new Event('amcheaderchange'));
 }
+
+// "New header": the record the page was opened from is often only a convenient way in,
+// and the CIF belongs to another paper. Then its citation is typed (or corrected) here,
+// starting from what the CIF itself says, and every dataset gets it in place of the
+// record's.
+const NEW_HEADER_FIELDS = { name: 'newHeaderName', authors: 'newHeaderAuthors', journal: 'newHeaderJournal', title: 'newHeaderTitle', locality: 'newHeaderLocality' };
+
+function currentNewHeader() {
+  if (!document.getElementById('newHeaderToggle').checked) return null;
+  return Object.fromEntries(Object.entries(NEW_HEADER_FIELDS).map(([key, id]) => [key, document.getElementById(id).value.trim()]));
+}
+
+// Fills the fields from a newly loaded CIF (never the record). A field the CIF has nothing
+// for keeps what was typed, such as a locality, which CIFs rarely give.
+function fillNewHeaderFields(data, fileName) {
+  const fromCif = amcHeaderFields(cifDatasetViews(data)[0].view, null, fileName);
+  for (const [key, id] of Object.entries(NEW_HEADER_FIELDS)) {
+    const value = key === 'name' && fromCif.name === 'No Name Found' ? '' : toAscii(fromCif[key] || '');
+    if (value) document.getElementById(id).value = value;
+  }
+}
+
+document.getElementById('newHeaderToggle').addEventListener('change', event => {
+  document.getElementById('newHeaderFields').hidden = !event.target.checked;
+  if (currentCifData) renderAmcHeader(currentCifData);
+});
+Object.values(NEW_HEADER_FIELDS).forEach(id => document.getElementById(id).addEventListener('input', () => {
+  if (currentCifData) renderAmcHeader(currentCifData);
+}));
 
 // Dropping a file onto a .drop-zone feeds it through the zone's file input
 // and fires 'change', so drag-and-drop and "choose a file" share one handler.
@@ -750,6 +850,7 @@ setupDropZone(document.getElementById('fileInput'));
 function loadCifText(fileName, text, withUnitCell = true) {
   currentFileName = fileName;
   currentCifData = parseCIF(text);
+  fillNewHeaderFields(currentCifData, fileName);
   renderData(currentCifData);
   if (withUnitCell) renderUnitCell(fileName, () => unitCellFromCif(currentCifData));
 }
@@ -1082,7 +1183,7 @@ document.getElementById('sendHeaderBtn').addEventListener('click', () => {
   runSubmit('sendHeaderStatus', () => submitAmcHeader({
     headerText: document.getElementById('amcHeaderOutput').value,
     databaseCode: currentDatabaseCode(),
-    mineralName: currentCifData ? getMineralName(currentCifData, currentApiRecord, currentFileName) : '',
+    mineralName: (currentNewHeader() || {}).name || (currentCifData ? getMineralName(currentCifData, currentApiRecord, currentFileName) : ''),
   }));
 });
 

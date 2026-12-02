@@ -891,3 +891,44 @@ button {
 #panel.has-folder-tabs > div.active-tab > h3:first-child {
   display: none;
 }
+
+/* "New header": the citation typed in for a CIF from another paper than the record's. */
+.new-header {
+  margin: -0.25rem 0 0.75rem;
+}
+
+.new-header-toggle {
+  font-size: 0.9rem;
+  color: #555555;
+  cursor: pointer;
+}
+
+.new-header-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 0.75rem;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+
+.new-header-fields[hidden] {
+  display: none;
+}
+
+.new-header-fields label {
+  font-size: 0.9rem;
+  color: #555555;
+}
+
+.new-header-fields input,
+.new-header-fields textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.9rem;
+}
