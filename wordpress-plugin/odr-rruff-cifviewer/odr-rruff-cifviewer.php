@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ODR RRUFF CIF Viewer
  * Description: Reads a CIF and creates the AMC header
- * Version: 1.4.1
+ * Version: 1.4.2
  * Author: Nathan
  */
 
@@ -10,7 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CIF_VIEWER_VERSION', '1.4.1' );
+define( 'CIF_VIEWER_VERSION', '1.4.2' );
 define( 'CIF_VIEWER_URL', plugin_dir_url( __FILE__ ) );
 define( 'CIF_VIEWER_TOKEN_URL', 'https://www.rruff.net/odr_rruff/api/v4/token' );
 define( 'CIF_VIEWER_RECORD_URL', 'https://www.rruff.net/odr_rruff/api/v4/dataset/record/' );
@@ -784,6 +784,16 @@ function cif_viewer_shortcode() {
 							<option value="minimal">Minimal CIF</option>
 							<option value="file" hidden disabled>Dropped file</option>
 						</select>
+					</div>
+					<div class="new-header">
+						<label class="new-header-toggle"><input type="checkbox" id="newHeaderToggle"> New header: this CIF isn&#039;t from the record&#039;s paper</label>
+						<div id="newHeaderFields" class="new-header-fields" hidden>
+							<label for="newHeaderName">Mineral</label><input id="newHeaderName" type="text" spellcheck="false">
+							<label for="newHeaderAuthors">Authors</label><input id="newHeaderAuthors" type="text" spellcheck="false" placeholder="Smith J, Jones A">
+							<label for="newHeaderJournal">Journal</label><input id="newHeaderJournal" type="text" spellcheck="false" placeholder="American Mineralogist 85 (2000) 1-10">
+							<label for="newHeaderTitle">Title</label><textarea id="newHeaderTitle" rows="2" spellcheck="false"></textarea>
+							<label for="newHeaderLocality">Locality</label><input id="newHeaderLocality" type="text" spellcheck="false">
+						</div>
 					</div>
 					<div id="cifToAmcStatus"></div>
 					<textarea id="amcHeaderOutput" readonly rows="1"></textarea>
