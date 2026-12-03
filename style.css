@@ -549,6 +549,7 @@ textarea.editing {
 
 #amcHeaderOutput,
 #amcToCifOutput,
+#geometryOutput,
 #tableToAmcOutput,
 #citationInput,
 #citationOutput {
@@ -593,6 +594,18 @@ button {
   line-height: 1.3;
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.source-switch input[type="number"] {
+  width: 6rem;
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.95rem;
 }
 
 .source-switch select:hover {
@@ -840,16 +853,51 @@ button {
 
 /* Folder tabs (app.js setupFolderTabs): a row of tabs above the converter's
    sections, and only the chosen section's card shows, joined to its tab like an
-   open folder. The section's own title is left out: its tab names it. */
+   open folder. The section's own title is left out: its tab names it.
+   The tabs stay on one row, all sitting on the card, narrowing with the
+   window. When even then they don't fit (.compact, set by app.js), a single
+   tab with a dropdown of the sections takes their place: a second row would
+   leave the first floating above the card. */
 .folder-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.3rem;
+  overflow: hidden;
+}
+
+.folder-tabs.compact .folder-tab,
+.folder-tabs:not(.compact) .folder-tab-picker {
+  display: none;
+}
+
+.folder-tab-picker {
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 100%;
+  margin: 0;
+  padding: 0.6rem 2.4rem 0.6rem 1.1rem;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  /* A chevron in place of the browser's own arrow, so it reads as a menu. */
+  background: #f1f6fb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%231f3550' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 1rem center;
+  color: #1f3550;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.folder-tab-picker:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px rgba(59, 111, 216, 0.45);
 }
 
 .folder-tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
   margin: 0;
-  padding: 0.6rem 1.25rem;
+  padding: 0.6rem clamp(0.7rem, 1.3vw, 1.25rem);
   min-height: 0;
   border: 0;
   border-radius: 16px 16px 0 0;

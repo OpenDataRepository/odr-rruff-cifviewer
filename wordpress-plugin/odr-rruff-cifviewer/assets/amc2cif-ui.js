@@ -18,7 +18,51 @@ function showCifFromAmc(fileName, text, doneMessage = '') {
   autoSizeTextarea(output);
   updateSendAmcToCifBtn();
   renderUnitCell(fileName, () => unitCellFromAmc(text));
+  renderGeometry(fileName, text);
 }
+
+// The Geometry tab (geometry.js): the cell, reciprocal cell, metrical matrices and the atoms
+// near each site of the AMC file, within the distance in the tab's box (4.0 A to start).
+// The WordPress page only has the tab for logged-in users.
+let geometrySource = null; // { fileName, text } of the AMC file last shown, for a new distance
+
+function geometryCutoff() {
+  const input = document.getElementById('geometryCutoff');
+  const value = input ? parseFloat(input.value) : NaN;
+  return value > 0 ? value : null;
+}
+
+function renderGeometry(fileName, text) {
+  const section = document.getElementById('geometrySection');
+  if (!section) return;
+  geometrySource = { fileName, text };
+  const output = document.getElementById('geometryOutput');
+  const status = document.getElementById('geometryStatus');
+  section.hidden = false;
+  const cutoff = geometryCutoff();
+  if (!cutoff) {
+    status.textContent = 'The distance has to be a number above 0.';
+    return;
+  }
+  try {
+    output.value = geometryReportFromAmc(text, cutoff);
+    status.textContent = `From ${fileName}: every atom within ${cutoff} Å of each site.`;
+  } catch (err) {
+    output.value = '';
+    status.textContent = `Error: ${err.message}`;
+  }
+  autoSizeTextarea(output);
+}
+
+const geometryCutoffInput = document.getElementById('geometryCutoff');
+if (geometryCutoffInput) {
+  geometryCutoffInput.addEventListener('input', () => {
+    if (geometrySource) renderGeometry(geometrySource.fileName, geometrySource.text);
+  });
+}
+
+const copyGeometryBtn = document.getElementById('copyGeometryBtn');
+if (copyGeometryBtn) copyGeometryBtn.addEventListener('click', () => copyTextarea('geometryOutput'));
 
 // The record's "AMC File Contents" field is the whole AMC file as text. Named the
 // way AMCSD names its downloads ("Mineral__<code>.amc").
