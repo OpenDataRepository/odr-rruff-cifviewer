@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ODR RRUFF CIF Viewer
  * Description: Reads a CIF and creates the AMC header
- * Version: 1.4.2
+ * Version: 1.5.0
  * Author: Nathan
  */
 
@@ -10,7 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CIF_VIEWER_VERSION', '1.4.2' );
+define( 'CIF_VIEWER_VERSION', '1.5.0' );
 define( 'CIF_VIEWER_URL', plugin_dir_url( __FILE__ ) );
 define( 'CIF_VIEWER_TOKEN_URL', 'https://www.rruff.net/odr_rruff/api/v4/token' );
 define( 'CIF_VIEWER_RECORD_URL', 'https://www.rruff.net/odr_rruff/api/v4/dataset/record/' );
@@ -721,7 +721,8 @@ function cif_viewer_register_assets() {
 	wp_register_script( 'cif-viewer-unitcell', CIF_VIEWER_URL . 'assets/unitcell.js', array(), cif_viewer_asset_version( 'assets/unitcell.js' ), true );
 	wp_register_script( 'cif-viewer-cif', CIF_VIEWER_URL . 'assets/cif.js', array( 'cif-viewer-spacegroups', 'cif-viewer-symmetry', 'cif-viewer-spacegroupdata' ), cif_viewer_asset_version( 'assets/cif.js' ), true );
 	wp_register_script( 'cif-viewer-app', CIF_VIEWER_URL . 'assets/app.js', array( 'cif-viewer-spacegroups', 'cif-viewer-submit', 'cif-viewer-symmetry', 'cif-viewer-spacegroupdata', 'cif-viewer-unitcell', 'cif-viewer-cif' ), cif_viewer_asset_version( 'assets/app.js' ), true );
-	wp_register_script( 'cif-viewer-amc2cif', CIF_VIEWER_URL . 'assets/amc2cif.js', array( 'cif-viewer-spacegroups', 'cif-viewer-symmetry', 'cif-viewer-spacegroupdata', 'cif-viewer-unitcell' ), cif_viewer_asset_version( 'assets/amc2cif.js' ), true );
+	wp_register_script( 'cif-viewer-geometry', CIF_VIEWER_URL . 'assets/geometry.js', array(), cif_viewer_asset_version( 'assets/geometry.js' ), true );
+	wp_register_script( 'cif-viewer-amc2cif', CIF_VIEWER_URL . 'assets/amc2cif.js', array( 'cif-viewer-spacegroups', 'cif-viewer-symmetry', 'cif-viewer-spacegroupdata', 'cif-viewer-unitcell', 'cif-viewer-geometry' ), cif_viewer_asset_version( 'assets/amc2cif.js' ), true );
 	wp_register_script( 'cif-viewer-amc2cif-ui', CIF_VIEWER_URL . 'assets/amc2cif-ui.js', array( 'cif-viewer-app', 'cif-viewer-amc2cif' ), cif_viewer_asset_version( 'assets/amc2cif-ui.js' ), true );
 	wp_register_script( 'cif-viewer-table2amc', CIF_VIEWER_URL . 'assets/table2amc.js', array( 'cif-viewer-app', 'cif-viewer-amc2cif' ), cif_viewer_asset_version( 'assets/table2amc.js' ), true );
 	wp_register_style( 'cif-viewer-metrics', CIF_VIEWER_URL . 'assets/metrics.css', array( 'cif-viewer-style' ), cif_viewer_asset_version( 'assets/metrics.css' ) );
@@ -826,6 +827,19 @@ function cif_viewer_shortcode() {
 					<button id="sendAmcToCifBtn" class="cif-viewer-btn" type="button" disabled>Send</button>
 					<div id="sendAmcToCifStatus"></div>
 				</div>
+
+				<?php if ( is_user_logged_in() ) : ?>
+				<div id="geometrySection" hidden>
+					<h3>Geometry</h3>
+					<div class="source-switch">
+						<label for="geometryCutoff">Atoms within (&Aring;)</label>
+						<input type="number" id="geometryCutoff" value="4.0" min="0.1" max="10" step="0.1">
+					</div>
+					<div id="geometryStatus"></div>
+					<button id="copyGeometryBtn" class="cif-viewer-btn" type="button">Copy</button>
+					<textarea id="geometryOutput" readonly rows="1" wrap="off"></textarea>
+				</div>
+				<?php endif; ?>
 
 				<div id="tableToAmcSection">
 					<h3>Paper Table &rarr; AMC</h3>

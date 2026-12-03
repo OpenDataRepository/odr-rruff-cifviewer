@@ -1063,6 +1063,9 @@ document.querySelectorAll('button[data-edits]').forEach(setupEditButton);
 // and comes back to the front when its section appears later in the load. The
 // AMCSD Record box, shown only when a record can't be loaded, isn't a tab: it
 // stays above the tabs so the problem can't sit unseen behind one.
+// When the tabs don't fit on one row (a narrow window), they give way to a
+// single tab holding a dropdown of the sections: a second row of tabs would
+// leave the first floating above the card.
 const ACTIVE_TAB_KEY = 'cifViewerTab';
 
 function readActiveTab() {
@@ -1094,6 +1097,12 @@ function setupFolderTabs() {
   sections[0].before(bar);
   panel.classList.add('has-folder-tabs');
 
+  // The dropdown shown in place of the tabs when they don't fit.
+  const picker = document.createElement('select');
+  picker.className = 'folder-tab-picker';
+  picker.setAttribute('aria-label', 'Section');
+  bar.appendChild(picker);
+
   const tabs = new Map();
   let active = null;
   let wanted = readActiveTab();
@@ -1107,18 +1116,27 @@ function setupFolderTabs() {
       tab.setAttribute('aria-selected', String(on));
       tab.tabIndex = on ? 0 : -1;
     }
+    picker.value = section ? section.id : '';
     // A box sized while its section was out of view measured as empty, so it's sized again.
     if (section) section.querySelectorAll('textarea').forEach(t => { if (t.style.height) autoSizeTextarea(t); });
   };
   const shown = () => sections.filter(section => !section.hidden);
+  // Tabs or dropdown: the tabs are measured on one row, and if they run past
+  // the card's width the dropdown is used instead.
+  const fit = () => {
+    bar.classList.remove('compact');
+    bar.classList.toggle('compact', bar.scrollWidth > bar.clientWidth + 1);
+  };
   const refresh = () => {
     for (const [section, tab] of tabs) tab.hidden = section.hidden;
+    for (const option of picker.options) option.hidden = option.disabled = document.getElementById(option.value).hidden;
     const pick = shown().find(section => section.id === wanted);
     if (pick) {
       if (pick !== active) select(pick);
     } else if (!active || active.hidden) {
       select(shown()[0] || null);
     }
+    fit();
   };
   const choose = section => {
     wanted = section.id;
@@ -1146,9 +1164,19 @@ function setupFolderTabs() {
       tabs.get(next).focus();
     });
     tabs.set(section, tab);
-    bar.appendChild(tab);
+    picker.before(tab);
+    picker.appendChild(new Option(tab.textContent, section.id));
     new MutationObserver(refresh).observe(section, { attributes: true, attributeFilter: ['hidden'] });
   }
+  picker.addEventListener('change', () => choose(document.getElementById(picker.value)));
+  let width = 0;
+  const onResize = () => {
+    if (panel.clientWidth === width) return;
+    width = panel.clientWidth;
+    fit();
+  };
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(onResize).observe(panel);
+  else window.addEventListener('resize', onResize);
   refresh();
 }
 

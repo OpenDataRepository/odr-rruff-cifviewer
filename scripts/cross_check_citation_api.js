@@ -26,7 +26,7 @@ const MAX_API_CALLS = 200;
 const MIN_REQUEST_GAP_MS = 1100;
 
 const stub = `
-var document = { getElementById: () => ({ addEventListener(){}, value:'', textContent:'', style:{} }) };
+var document = { getElementById: () => ({ addEventListener(){}, value:'', textContent:'', style:{}, children: [] }), querySelectorAll: () => [], addEventListener(){}, dispatchEvent(){} };
 var window = { location: { search: '' }, addEventListener(){} };
 function setupDropZone() {}
 var navigator = { clipboard: { writeText: () => Promise.resolve() } };
