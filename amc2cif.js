@@ -237,7 +237,8 @@ function unitCellFromAmc(text) {
   return datasets.map(unitCellOfDataset);
 }
 
-// One dataset's unit cell, { cell, atoms, labels, symmetryCount }, labels naming its
+// One dataset's unit cell, { cell, atoms, sites, labels, symmetryCount }, sites being the
+// atoms as listed (the asymmetric unit, before expandAtoms), labels naming its
 // displacement columns for UnitCell.formatTable ({ iso: 'Uiso' or 'Biso', aniso: 'U' or
 // 'B' }), symmetryCount the number of symmetry operations (for UnitCell.chemistry's Z).
 function unitCellOfDataset(dataset) {
@@ -263,7 +264,22 @@ function unitCellOfDataset(dataset) {
     };
   });
   const ops = amcSymmetryMatrices(dataset.cell, dataset.originShift);
-  return { cell, atoms: UnitCell.expandAtoms(cell, ops, atoms), labels: { iso, aniso }, symmetryCount: ops.length };
+  return { cell, atoms: UnitCell.expandAtoms(cell, ops, atoms), sites: atoms, labels: { iso, aniso }, symmetryCount: ops.length };
+}
+
+// The Geometry report (geometry.js) of an AMC file: its header lines, then for each dataset
+// the cell, reciprocal cell, metrical matrices and the atoms closer than `cutoff` (A) to each site.
+function geometryReportFromAmc(text, cutoff = Geometry.CUTOFF) {
+  const lines = normalizeMinusSigns(text).replace(/\r\n/g, '\n').split('\n');
+  const headerLines = lines.slice(0, Math.max(0, lines.findIndex(isAmcCellLine)))
+    .map(line => line.trim()).filter(Boolean);
+  const { datasets } = parseAmcText(text);
+  if (datasets.length === 0) throw new Error('No atom data found.');
+  return Geometry.report(headerLines, datasets.map(dataset => {
+    const { cell, atoms, sites } = unitCellOfDataset(dataset);
+    const spaceGroup = `${dataset.cell.starred ? '*' : ''}${dataset.cell.spaceGroup}`;
+    return { cell, spaceGroup, sites, cellAtoms: atoms };
+  }), cutoff);
 }
 
 const AMC_CELL_LINE_RE = /^(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(\S+)$/;

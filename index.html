@@ -75,6 +75,17 @@
         <div id="sendAmcToCifStatus"></div>
       </div>
 
+      <div id="geometrySection" hidden>
+        <h3>Geometry</h3>
+        <div class="source-switch">
+          <label for="geometryCutoff">Atoms within (&Aring;)</label>
+          <input type="number" id="geometryCutoff" value="4.0" min="0.1" max="10" step="0.1">
+        </div>
+        <div id="geometryStatus"></div>
+        <button id="copyGeometryBtn">Copy</button>
+        <textarea id="geometryOutput" readonly rows="1" wrap="off"></textarea>
+      </div>
+
       <div id="tableToAmcSection">
         <h3>Paper Table &rarr; AMC</h3>
         <p class="table-intro">Fill in the fields from top to bottom, in the order they go into the AMC file, which is built below as you type. Fields are filled from the record loaded with ?UUID=; they only make the AMC text here and change nothing in the record.</p>
@@ -242,6 +253,7 @@
   <script src="symmetry.js"></script>
   <script src="spacegroupdata.js"></script>
   <script src="unitcell.js"></script>
+  <script src="geometry.js"></script>
   <script src="cif.js"></script>
   <script src="app.js"></script>
   <script src="amc2cif.js"></script>

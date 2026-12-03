@@ -24,7 +24,7 @@ const OUT_DIR = DOWNLOADS;
 const MAX_EXAMPLE_FILES = 10;
 
 const stub = `
-var document = { getElementById: () => ({ addEventListener(){}, value:'', textContent:'', style:{} }) };
+var document = { getElementById: () => ({ addEventListener(){}, value:'', textContent:'', style:{}, children: [] }), querySelectorAll: () => [], addEventListener(){}, dispatchEvent(){} };
 var window = { location: { search: '' }, addEventListener(){} };
 var navigator = { clipboard: { writeText: () => Promise.resolve() } };
 function setupDropZone() {}
