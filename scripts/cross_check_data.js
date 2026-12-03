@@ -12,7 +12,7 @@ const CIF_DIR = 'C:/Users/natha/Downloads/cif';
 const OUT_CSV = 'C:/Users/natha/Downloads/cif_amc_data_mismatches.csv';
 
 const stub = `
-var document = { getElementById: () => ({ addEventListener(){}, value:'', textContent:'', style:{} }) };
+var document = { getElementById: () => ({ addEventListener(){}, value:'', textContent:'', style:{}, children: [] }), querySelectorAll: () => [], addEventListener(){}, dispatchEvent(){} };
 var window = { location: { search: '' }, addEventListener(){} };
 function setupDropZone() {}
 var navigator = { clipboard: { writeText: () => Promise.resolve() } };

@@ -11,7 +11,7 @@ const path = require('path');
 // stubbed out, as the page would.
 const ROOT = path.join(__dirname, '..');
 const stub = `
-var document = { getElementById: () => ({ addEventListener(){}, value:'', textContent:'', style:{} }), querySelectorAll: () => [], addEventListener(){}, dispatchEvent(){} };
+var document = { getElementById: () => ({ addEventListener(){}, value:'', textContent:'', style:{}, children: [] }), querySelectorAll: () => [], addEventListener(){}, dispatchEvent(){} };
 var window = { location: { search: '' }, addEventListener(){} };
 var navigator = { clipboard: { writeText: () => Promise.resolve() } };
 `;
