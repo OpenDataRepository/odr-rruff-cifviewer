@@ -27,11 +27,22 @@ const fieldValueUrl = (recordUuid, fieldUuid) =>
 // GET template/<database_uuid> lists every field of a database, including ones a record leaves
 // out because it has no value for them yet.
 const TEMPLATE_URL = `${API_BASE}/template/`;
-// Sending a CIF from AMC -> CIF to a record's Minimal CIF and Minimal CIF Contents fields writes
-// to the database, so it stays off unless the server is started with ALLOW_MINIMAL_CIF_UPLOAD=1.
-const ALLOW_MINIMAL_CIF_UPLOAD = process.env.ALLOW_MINIMAL_CIF_UPLOAD === '1';
-const MINIMAL_CIF_FIELD = 'Minimal CIF Contents';
-const MINIMAL_CIF_FILE_FIELD = 'Minimal CIF';
+// Sending a CIF from AMC -> CIF (or an AMC file from CIF -> AMC) to a record writes to the
+// database. It is on; start the server with ALLOW_MINIMAL_CIF_UPLOAD=0 to switch it off.
+const ALLOW_MINIMAL_CIF_UPLOAD = process.env.ALLOW_MINIMAL_CIF_UPLOAD !== '0';
+// What Send writes for each kind of file: the record's file field and the text field holding the
+// same text, the file's name (from the record's Mineral and database_code_amcsd, the way AMCSD
+// names its downloads) and how it is called in messages.
+const RECORD_FILE_KINDS = {
+  'minimal-cif': {
+    fileField: 'Minimal CIF', textField: 'Minimal CIF Contents', label: 'minimal CIF', what: 'CIF',
+    fileName: (mineral, code) => [mineral, 'minimal', code].filter(Boolean).join('__') + '.cif', type: 'chemical/x-cif',
+  },
+  'amc-file': {
+    fileField: 'AMC File', textField: 'AMC File Contents', label: 'AMC file', what: 'AMC file',
+    fileName: (mineral, code) => [mineral, code].filter(Boolean).join('__') + '.amc', type: 'text/plain',
+  },
+};
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
 // The ODR symmetry database the symmetry page (symmetry.html) lists.
 const SYMMETRY_DATABASE_UUID = 'e1caf946bba4b04aa57262848214';
@@ -203,13 +214,15 @@ async function fetchApiText(url, init = {}) {
   return (await res.text()).trim();
 }
 
-// Sends a CIF made in AMC -> CIF to the record, replacing what is there: as a file in the
-// Minimal CIF field (named like the record's original CIF, Mineral__minimal__<code>.cif) and as
-// text in the Minimal CIF Contents field. The record is looked up first for the field UUIDs; a
-// field with no value is left out of the record, so then it comes from the database's template.
-// The file goes first: the old minimal CIF file is only deleted once the new one is in the
-// field, so a failed upload changes nothing. The text ODR stores is checked against what was sent.
-async function uploadMinimalCif({ recordUuid, text }) {
+// Sends a file to the record, replacing what is there: a CIF made in AMC -> CIF as the Minimal
+// CIF file (Mineral__minimal__<code>.cif) and Minimal CIF Contents text, or an AMC file made in
+// CIF -> AMC as the AMC File (Mineral__<code>.amc) and AMC File Contents text (RECORD_FILE_KINDS).
+// The record is looked up first for the field UUIDs; a field with no value is left out of the
+// record, so then it comes from the database's template. The file goes first: the old file is
+// only deleted once the new one is in the field, so a failed upload changes nothing. The text ODR
+// stores is checked against what was sent.
+async function uploadRecordFile(kind, { recordUuid, text }) {
+  const { fileField: FILE_FIELD, textField: TEXT_FIELD, label, what, fileName: nameFile, type } = RECORD_FILE_KINDS[kind];
   if (!ALLOW_MINIMAL_CIF_UPLOAD) {
     throw Object.assign(new Error('Sending to the database is switched off for now.'), { status: 403 });
   }
@@ -217,7 +230,7 @@ async function uploadMinimalCif({ recordUuid, text }) {
     throw Object.assign(new Error('Missing or invalid record UUID.'), { status: 400 });
   }
   if (typeof text !== 'string' || !text.trim()) {
-    throw Object.assign(new Error('There is no CIF to send.'), { status: 400 });
+    throw Object.assign(new Error(`There is no ${what} to send.`), { status: 400 });
   }
 
   const record = JSON.parse(await fetchApiJson(RECORD_URL + encodeURIComponent(recordUuid)));
@@ -231,17 +244,17 @@ async function uploadMinimalCif({ recordUuid, text }) {
     if (!found) throw Object.assign(new Error(`That record's database has no ${name} field.`), { status: 400 });
     return { field_uuid: found.field_uuid, template_field_uuid: found.template_field_uuid, files: [] };
   }
-  const fileField = await findField(MINIMAL_CIF_FILE_FIELD);
-  const textField = await findField(MINIMAL_CIF_FIELD);
+  const fileField = await findField(FILE_FIELD);
+  const textField = await findField(TEXT_FIELD);
 
   const value = name => String((recordField(name) || {}).value || '').replace(/[^\w.-]+/g, '_');
-  const fileName = [value('Mineral'), 'minimal', value('database_code_amcsd')].filter(Boolean).join('__') + '.cif';
+  const fileName = nameFile(value('Mineral'), value('database_code_amcsd'));
 
   // The file.
   const env = readEnv();
   const form = new FormData();
   form.append('name', fileName);
-  form.append('file', new Blob([text], { type: 'chemical/x-cif' }), fileName);
+  form.append('file', new Blob([text], { type }), fileName);
   form.append('dataset_uuid', record.database_uuid);
   form.append('template_field_uuid', fileField.template_field_uuid || '');
   form.append('user_email', env.user_email || env[LOGIN.user] || '');
@@ -252,7 +265,7 @@ async function uploadMinimalCif({ recordUuid, text }) {
   const filesIn = rec => ((rec.fields || []).find(f => f.field_uuid === fileField.field_uuid) || {}).files || [];
   const after = filesIn(updated);
   if (!after.some(f => !oldUuids.has(f.file_uuid))) {
-    throw Object.assign(new Error('The upload went through, but the new file is not in the Minimal CIF field, so nothing else was changed.'), { status: 502 });
+    throw Object.assign(new Error(`The upload went through, but the new file is not in the ${FILE_FIELD} field, so nothing else was changed.`), { status: 502 });
   }
   let removed = 0;
   for (const old of after.filter(f => oldUuids.has(f.file_uuid))) {
@@ -260,7 +273,7 @@ async function uploadMinimalCif({ recordUuid, text }) {
       updated = JSON.parse(await fetchApiText(FILE_URL + encodeURIComponent(old.file_uuid), { method: 'DELETE' }));
       removed++;
     } catch (err) {
-      throw Object.assign(new Error(`The new file was uploaded, but the old minimal CIF (${old.original_name}) could not be deleted: ${err.message}`), { status: err.status || 502 });
+      throw Object.assign(new Error(`The new file was uploaded, but the old ${label} (${old.original_name}) could not be deleted: ${err.message}`), { status: err.status || 502 });
     }
   }
   allowCifFiles(updated);
@@ -275,9 +288,9 @@ async function uploadMinimalCif({ recordUuid, text }) {
   const stored = ((updated.fields || []).find(f => f.field_uuid === textField.field_uuid) || {}).value;
   const normalize = v => String(v ?? '').replace(/\r\n/g, '\n').trim();
   if (normalize(stored) !== normalize(text)) {
-    throw Object.assign(new Error(`The file was sent, but the ${MINIMAL_CIF_FIELD} ODR stored is not the CIF that was sent.`), { status: 502 });
+    throw Object.assign(new Error(`The file was sent, but the ${TEXT_FIELD} ODR stored is not the ${what} that was sent.`), { status: 502 });
   }
-  console.log(`Minimal CIF sent to record ${recordUuid}: file ${fileName} (${removed} old file(s) deleted), text ${text.length} chars`);
+  console.log(`${FILE_FIELD} sent to record ${recordUuid}: file ${fileName} (${removed} old file(s) deleted), text ${text.length} chars`);
   return JSON.stringify({ replaced, fileName, removed, length: text.length });
 }
 
@@ -288,7 +301,7 @@ function readJsonBody(req) {
     req.on('data', chunk => {
       size += chunk.length;
       if (size > MAX_UPLOAD_BYTES) {
-        reject(Object.assign(new Error('The CIF is too large to send.'), { status: 413 }));
+        reject(Object.assign(new Error('The file is too large to send.'), { status: 413 }));
         req.destroy();
         return;
       }
@@ -423,12 +436,13 @@ const server = http.createServer(async (req, res) => {
     }
     return;
   }
-  if (pathname === '/api/minimal-cif') {
+  const sendKind = pathname.startsWith('/api/') ? pathname.slice('/api/'.length) : '';
+  if (Object.hasOwn(RECORD_FILE_KINDS, sendKind)) {
     if (req.method !== 'POST') return sendJson(res, 405, { message: 'Method not allowed' });
     try {
-      sendJson(res, 200, await uploadMinimalCif(await readJsonBody(req)));
+      sendJson(res, 200, await uploadRecordFile(sendKind, await readJsonBody(req)));
     } catch (err) {
-      console.error(`Minimal CIF upload: ${err.message}`);
+      console.error(`${RECORD_FILE_KINDS[sendKind].fileField} upload: ${err.message}`);
       sendJson(res, err.status || 500, { message: err.message });
     }
     return;

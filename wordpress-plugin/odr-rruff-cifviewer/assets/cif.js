@@ -279,35 +279,6 @@ function getSpaceGroupSymbolFromITNumber(number) {
   return entries.length === 1 ? entries[0] : undefined;
 }
 
-// Crystal system is a property of the space group, not the cell parameters - a
-// cell can satisfy e.g. the "a,a,c / 90,90,120" hexagonal pattern by coincidence
-// without the structure actually having hexagonal symmetry, and symmetry does not
-// force its "ideal" cell shape to hold exactly either. So this only goes one way:
-// space group -> crystal system. It is derived from the IT number's standard range;
-// trigonal (143-167) is folded into Hexagonal since this app doesn't track that as
-// a separate 7th system.
-function crystalSystemFromITNumber(number) {
-  if (!Number.isFinite(number)) return '';
-  if (number >= 1 && number <= 2) return 'Triclinic';
-  if (number >= 3 && number <= 15) return 'Monoclinic';
-  if (number >= 16 && number <= 74) return 'Orthorhombic';
-  if (number >= 75 && number <= 142) return 'Tetragonal';
-  if (number >= 143 && number <= 194) return 'Hexagonal';
-  if (number >= 195 && number <= 230) return 'Cubic';
-  return '';
-}
-
-// Crystal system (like the space group itself) must come only from the CIF, not
-// the API: its IT number, or else the number of its space group symbol (or of the group
-// its symmetry operators give). Returns '' when none of those work out.
-function getCrystalSystem(data) {
-  const itNumber = getTag(data, '_space_group_IT_number');
-  if (itNumber) return crystalSystemFromITNumber(Number(itNumber));
-  const name = cifSpaceGroupName(data).replace(/^\*|:.*$/g, '');
-  const number = name && Object.keys(SPACE_GROUP_TABLE).find(n => SPACE_GROUP_TABLE[n].includes(name));
-  return number ? crystalSystemFromITNumber(Number(number)) : '';
-}
-
 function resolveSpaceGroup(data) {
   const itNumber = getTag(data, '_space_group_IT_number');
   const hmText = getTag(data, '_symmetry_space_group_name_H-M') || getTag(data, '_space_group_name_H-M_alt');
@@ -356,18 +327,6 @@ function spaceGroupFromOperators(data, pickFirst) {
     throw new Error(`The CIF has no space group, and its symmetry operators fit more than one group in the list: ${names.join(', ')}.`);
   }
   return names[0];
-}
-
-// The CIF's space group (resolveSpaceGroup), or else the one its symmetry operators give; ''
-// when neither works out. For the crystal system shown under the AMC header.
-function cifSpaceGroupName(data) {
-  const sg = resolveSpaceGroup(data);
-  if (sg) return sg;
-  try {
-    return cifSymmetryOperators(data) ? spaceGroupFromOperators(data, true) : '';
-  } catch (e) {
-    return '';
-  }
 }
 
 function amcSpaceGroupFromCif(data, sg, cell, pickFirst = false) {

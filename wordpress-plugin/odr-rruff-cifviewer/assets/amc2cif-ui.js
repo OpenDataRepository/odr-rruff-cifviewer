@@ -141,39 +141,54 @@ function updateSendAmcToCifBtn() {
   document.getElementById('sendAmcToCifBtn').disabled = !recordId || !document.getElementById('amcToCifOutput').value;
 }
 
-// Sends the CIF to the record in the page URL (Minimal CIF file and Minimal CIF Contents text),
-// after asking first.
-document.getElementById('sendAmcToCifBtn').addEventListener('click', async () => {
-  const text = document.getElementById('amcToCifOutput').value;
-  if (!recordId || !text) return;
-  const uuid = recordId.trim();
-  const message = document.createElement('p');
-  message.append(
-    'It replaces the minimal CIF of record ',
-    Object.assign(document.createElement('code'), { textContent: uuid }),
-    ': both the Minimal CIF file and the Minimal CIF Contents text. The old ones can\'t be brought back.',
-  );
-  const sure = await confirmOverlay({
-    title: 'Are you sure you want to send this CIF to the database?',
-    body: message,
-    confirmLabel: 'Yes, send it',
-  });
-  if (!sure) return;
+// A Send button that writes a box's text to the record in the page URL, after asking first:
+// the CIF from AMC -> CIF to its Minimal CIF file and Minimal CIF Contents text, and the AMC file
+// from CIF -> AMC to its AMC File and AMC File Contents text.
+function setupRecordSend({ buttonId, statusId, outputId, what, label, fields, send, updateButton }) {
+  document.getElementById(buttonId).addEventListener('click', async () => {
+    const text = document.getElementById(outputId).value;
+    if (!recordId || !text) return;
+    const uuid = recordId.trim();
+    const message = document.createElement('p');
+    message.append(
+      `It replaces the ${label} of record `,
+      Object.assign(document.createElement('code'), { textContent: uuid }),
+      `: both ${fields}. The old ones can't be brought back.`,
+    );
+    const sure = await confirmOverlay({
+      title: `Are you sure you want to send this ${what} to the database?`,
+      body: message,
+      confirmLabel: 'Yes, send it',
+    });
+    if (!sure) return;
 
-  const button = document.getElementById('sendAmcToCifBtn');
-  const status = document.getElementById('sendAmcToCifStatus');
-  button.disabled = true;
-  status.textContent = 'Sending...';
-  try {
-    const { replaced, fileName } = await sendMinimalCif(uuid, text);
-    // ODR prepares a new file in the background, so its download can fail for a little while.
-    status.textContent = (replaced
-      ? `Sent as ${fileName}. It replaced the old minimal CIF.`
-      : `Sent as ${fileName}.`) +
-      ' The download may take a moment to be ready: if it gives an error at first, wait a bit and try again.';
-  } catch (err) {
-    status.textContent = `Error: ${err.message}`;
-  } finally {
-    updateSendAmcToCifBtn();
-  }
+    const button = document.getElementById(buttonId);
+    const status = document.getElementById(statusId);
+    button.disabled = true;
+    status.textContent = 'Sending...';
+    try {
+      const { replaced, fileName } = await send(uuid, text);
+      // ODR prepares a new file in the background, so its download can fail for a little while.
+      status.textContent = (replaced
+        ? `Sent as ${fileName}. It replaced the old ${label}.`
+        : `Sent as ${fileName}.`) +
+        ' The download may take a moment to be ready: if it gives an error at first, wait a bit and try again.';
+    } catch (err) {
+      status.textContent = `Error: ${err.message}`;
+    } finally {
+      updateButton();
+    }
+  });
+}
+
+setupRecordSend({
+  buttonId: 'sendAmcToCifBtn', statusId: 'sendAmcToCifStatus', outputId: 'amcToCifOutput',
+  what: 'CIF', label: 'minimal CIF', fields: 'the Minimal CIF file and the Minimal CIF Contents text',
+  send: sendMinimalCif, updateButton: updateSendAmcToCifBtn,
+});
+
+setupRecordSend({
+  buttonId: 'sendHeaderBtn', statusId: 'sendHeaderStatus', outputId: 'amcHeaderOutput',
+  what: 'AMC file', label: 'AMC file', fields: 'the AMC File and the AMC File Contents text',
+  send: sendAmcFile, updateButton: updateSendHeaderBtn,
 });
