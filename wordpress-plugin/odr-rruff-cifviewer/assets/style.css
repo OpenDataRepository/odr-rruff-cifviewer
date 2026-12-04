@@ -631,10 +631,6 @@
   flex-shrink: 0;
 }
 
-.cif-viewer-app #crystalSystemDisplay {
-  font-weight: bold;
-}
-
 .cif-viewer-app .matrix-table {
   border-collapse: collapse;
   font-family: ui-monospace, Consolas, monospace;

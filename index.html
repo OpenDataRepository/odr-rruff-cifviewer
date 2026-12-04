@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>CIF Converter</title>
+<title>AMCSD Toolkit</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="metrics.css">
 </head>
@@ -10,7 +10,7 @@
   <nav class="page-nav"><button id="viewToggle" class="nav-button" type="button">CIF and AMC Metrics &rarr;</button></nav>
 
   <div id="converterView">
-    <h1>CIF Converter</h1>
+    <h1>AMCSD Toolkit</h1>
 
     <div id="panel">
       <div id="apiSection" hidden>
@@ -19,7 +19,7 @@
       </div>
 
       <div id="output">
-        <h3>CIF &rarr; AMC Header</h3>
+        <h3>CIF &rarr; AMC</h3>
         <label class="drop-zone">
           <input type="file" id="fileInput" accept=".cif,text/plain">
           <span class="drop-zone-prompt">Drag &amp; drop a .cif file here, or <span class="drop-zone-link">choose a file</span></span>
@@ -47,9 +47,8 @@
         <textarea id="amcHeaderOutput" readonly rows="1"></textarea>
         <button id="copyHeaderBtn">Copy</button>
         <button id="editHeaderBtn" data-edits="amcHeaderOutput">Edit</button>
-        <button id="sendHeaderBtn" hidden>Send</button>
-        <p id="crystalSystemDisplay"></p>
-        <div id="sendHeaderStatus" hidden></div>
+        <button id="sendHeaderBtn" disabled>Send</button>
+        <div id="sendHeaderStatus"></div>
       </div>
 
       <div id="metricTensorSection" hidden>

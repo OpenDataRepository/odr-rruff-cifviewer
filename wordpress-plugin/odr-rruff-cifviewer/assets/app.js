@@ -110,7 +110,15 @@ function amcHeaderFields(data, apiRecord, fileName) {
   const journal = getCitationField(apiRecord, 'Journal') || getTag(data, '_journal_name_full') || '';
   const volume = getCitationField(apiRecord, 'Volume') || getTag(data, '_journal_volume') || '';
   const year = getCitationField(apiRecord, 'Year') || getTag(data, '_journal_year') || '';
-  const pages = getCitationField(apiRecord, 'Pages');
+  // Some papers have an article ID instead of pages: the citation's Pages is then the
+  // end of its DOI link ("S2052520619000933" for https://doi.org/10.1107/S2052520619000933),
+  // and the AMC header has the whole link, the way the published AMC files do.
+  let pages = getCitationField(apiRecord, 'Pages');
+  const url = (getCitationField(apiRecord, 'URL') || '').trim();
+  if (pages && /^https?:\/\/(dx\.)?doi\.org\//i.test(url) &&
+      url.toLowerCase().endsWith('/' + pages.trim().toLowerCase())) {
+    pages = url;
+  }
   const pageFirst = getTag(data, '_journal_page_first') || '';
   const pageLast = getTag(data, '_journal_page_last') || '';
   let journalLine = journal;
@@ -706,9 +714,6 @@ function renderMetricTensorTable(container, G) {
 }
 
 function renderData(data) {
-  const crystalSystem = getCrystalSystem(data);
-  document.getElementById('crystalSystemDisplay').textContent = crystalSystem ? `Crystal System: ${crystalSystem}` : '';
-
   const metricTensorOutput = document.getElementById('metricTensorOutput');
   const a = parseFloat(stripUncertainty(getTag(data, '_cell_length_a') || ''));
   const b = parseFloat(stripUncertainty(getTag(data, '_cell_length_b') || ''));
@@ -743,6 +748,13 @@ function renderAmcHeader(data) {
     status.textContent = `Error: ${err.message}`;
   }
   autoSizeTextarea(amcHeaderOutput);
+  updateSendHeaderBtn();
+}
+
+// Send is only usable with an AMC file in the box and a record (?UUID=) to send it to.
+function updateSendHeaderBtn() {
+  const uuid = new URLSearchParams(window.location.search).get('UUID');
+  document.getElementById('sendHeaderBtn').disabled = !uuid || !document.getElementById('amcHeaderOutput').value;
 }
 
 // "New header": the record the page was opened from is often only a convenient way in,
@@ -984,6 +996,16 @@ async function sendMinimalCif(recordUuid, text) {
   });
 }
 
+// Sends an AMC file to the record's AMC File and AMC File Contents text (the plugin's
+// admin-only amc-file route), as { replaced, fileName, removed, length }.
+async function sendAmcFile(recordUuid, text) {
+  return fetchFromProxy(cifViewerConfig.amcFileUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recordUuid, text }),
+  });
+}
+
 async function fetchFromProxy(url, options = {}) {
   // The nonce lets WordPress recognise a logged-in admin, so the route can
   // include the detailed reason when something goes wrong.
@@ -1210,14 +1232,6 @@ function currentDatabaseCode() {
   return getApiField(currentApiRecord, 'database_code_amcsd') ||
     (currentCifData ? getTag(currentCifData, '_database_code_amcsd') : undefined);
 }
-
-document.getElementById('sendHeaderBtn').addEventListener('click', () => {
-  runSubmit('sendHeaderStatus', () => submitAmcHeader({
-    headerText: document.getElementById('amcHeaderOutput').value,
-    databaseCode: currentDatabaseCode(),
-    mineralName: (currentNewHeader() || {}).name || (currentCifData ? getMineralName(currentCifData, currentApiRecord, currentFileName) : ''),
-  }));
-});
 
 document.getElementById('sendGMatrixBtn').addEventListener('click', () => {
   runSubmit('sendGMatrixStatus', () => submitGMatrix({
