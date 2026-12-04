@@ -667,9 +667,12 @@ function buildCifFromAmc(text, idealFormula) {
     lines.push(`_cell_angle_gamma ${dataset.cell.gamma}`);
     lines.push(...chemistryLines[1]);
 
-    const itNumber = itNumberFromWyckoff(dataset.cell.spaceGroup);
+    // A setting suffix ("Pm:1") isn't part of the symbol: AMC files leave it off, and the
+    // setting comes from the cell. Drop one if a file has it.
+    const symbol = dataset.cell.spaceGroup.replace(/:\d+$/, '');
+    const itNumber = itNumberFromWyckoff(symbol);
     if (itNumber) lines.push(`_space_group_IT_number ${itNumber}`);
-    lines.push(`_symmetry_space_group_name_H-M '${wyckoffToHermannMauguin(dataset.cell.spaceGroup)}'`);
+    lines.push(`_symmetry_space_group_name_H-M '${wyckoffToHermannMauguin(symbol)}'`);
     lines.push('loop_');
     lines.push('_space_group_symop_operation_xyz');
     for (const op of amcSymmetryOperators(dataset.cell, dataset.originShift)) lines.push(`  '${op}'`);
