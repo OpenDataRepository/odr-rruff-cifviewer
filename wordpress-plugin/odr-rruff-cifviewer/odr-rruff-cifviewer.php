@@ -2,7 +2,7 @@
 /**
  * Plugin Name: ODR RRUFF CIF Viewer
  * Description: Reads a CIF and creates the AMC header
- * Version: 1.5.1
+ * Version: 1.6.0
  * Author: Nathan
  */
 
@@ -10,7 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CIF_VIEWER_VERSION', '1.5.1' );
+define( 'CIF_VIEWER_VERSION', '1.6.0' );
 define( 'CIF_VIEWER_URL', plugin_dir_url( __FILE__ ) );
 define( 'CIF_VIEWER_TOKEN_URL', 'https://www.rruff.net/odr_rruff/api/v4/token' );
 define( 'CIF_VIEWER_RECORD_URL', 'https://www.rruff.net/odr_rruff/api/v4/dataset/record/' );
@@ -412,24 +412,59 @@ function cif_viewer_rest_symmetry_record( WP_REST_Request $request ) {
 	return rest_ensure_response( $data );
 }
 
-// Sends a CIF made in AMC -> CIF to the record, replacing what is there, for admins only: as a
-// file in the Minimal CIF field (Mineral__minimal__<code>.cif; ODR's renamer may rename it) and
-// as text in the Minimal CIF Contents field. The record is looked up first for the field UUIDs;
-// a field with no value is left out of the record, so then it comes from the database's
-// template. The file goes first: an old minimal CIF file still there afterwards is only deleted
-// once the new one is in the field, so a failed upload changes nothing. The text ODR stores is
-// checked against what was sent.
+// What Send writes for each kind of file: the record's file field and the text field holding the
+// same text, the part of the file name between the mineral and the database code, the extension,
+// the file's type and how it is called in messages.
+function cif_viewer_record_file_kinds() {
+	return array(
+		'minimal-cif' => array(
+			'file_field' => 'Minimal CIF',
+			'text_field' => 'Minimal CIF Contents',
+			'name_part'  => 'minimal',
+			'extension'  => 'cif',
+			'type'       => 'chemical/x-cif',
+			'label'      => 'minimal CIF',
+			'what'       => 'CIF',
+		),
+		'amc-file'    => array(
+			'file_field' => 'AMC File',
+			'text_field' => 'AMC File Contents',
+			'name_part'  => '',
+			'extension'  => 'amc',
+			'type'       => 'text/plain',
+			'label'      => 'AMC file',
+			'what'       => 'AMC file',
+		),
+	);
+}
+
 function cif_viewer_rest_minimal_cif( WP_REST_Request $request ) {
+	return cif_viewer_rest_record_file( $request, 'minimal-cif' );
+}
+
+function cif_viewer_rest_amc_file( WP_REST_Request $request ) {
+	return cif_viewer_rest_record_file( $request, 'amc-file' );
+}
+
+// Sends a file to the record, replacing what is there, for admins only: a CIF made in AMC -> CIF
+// as the Minimal CIF file (Mineral__minimal__<code>.cif) and Minimal CIF Contents text, or an AMC
+// file made in CIF -> AMC as the AMC File (Mineral__<code>.amc) and AMC File Contents text (ODR's
+// renamer may rename the file). The record is looked up first for the field UUIDs; a field with
+// no value is left out of the record, so then it comes from the database's template. The file
+// goes first: an old file still there afterwards is only deleted once the new one is in the
+// field, so a failed upload changes nothing. The text ODR stores is checked against what was sent.
+function cif_viewer_rest_record_file( WP_REST_Request $request, $kind ) {
+	$k           = cif_viewer_record_file_kinds()[ $kind ];
 	$record_uuid = (string) $request->get_param( 'recordUuid' );
 	$text        = (string) $request->get_param( 'text' );
 	if ( ! preg_match( '/^[0-9a-fA-F]{1,64}$/', $record_uuid ) ) {
 		return cif_viewer_rest_error( 'Missing or invalid record UUID.', '', 400 );
 	}
 	if ( '' === trim( $text ) ) {
-		return cif_viewer_rest_error( 'There is no CIF to send.', '', 400 );
+		return cif_viewer_rest_error( 'There is no ' . $k['what'] . ' to send.', '', 400 );
 	}
 	if ( strlen( $text ) > 2 * MB_IN_BYTES ) {
-		return cif_viewer_rest_error( 'The CIF is too large to send.', '', 413 );
+		return cif_viewer_rest_error( 'The ' . $k['what'] . ' is too large to send.', '', 413 );
 	}
 
 	$record = cif_viewer_api_get( CIF_VIEWER_RECORD_URL . rawurlencode( $record_uuid ) );
@@ -437,11 +472,11 @@ function cif_viewer_rest_minimal_cif( WP_REST_Request $request ) {
 		return $record;
 	}
 	$template   = null;
-	$file_field = cif_viewer_minimal_cif_field( $record, 'Minimal CIF', $template );
+	$file_field = cif_viewer_minimal_cif_field( $record, $k['file_field'], $template );
 	if ( is_wp_error( $file_field ) ) {
 		return $file_field;
 	}
-	$text_field = cif_viewer_minimal_cif_field( $record, 'Minimal CIF Contents', $template );
+	$text_field = cif_viewer_minimal_cif_field( $record, $k['text_field'], $template );
 	if ( is_wp_error( $text_field ) ) {
 		return $text_field;
 	}
@@ -460,7 +495,7 @@ function cif_viewer_rest_minimal_cif( WP_REST_Request $request ) {
 		}
 		return '';
 	};
-	$file_name = implode( '__', array_filter( array( $name_part( 'Mineral' ), 'minimal', $name_part( 'database_code_amcsd' ) ) ) ) . '.cif';
+	$file_name = implode( '__', array_filter( array( $name_part( 'Mineral' ), $k['name_part'], $name_part( 'database_code_amcsd' ) ) ) ) . '.' . $k['extension'];
 	$dotenv    = cif_viewer_dotenv();
 	$email     = isset( $dotenv['user_email'] ) ? $dotenv['user_email'] : ( isset( $dotenv['username'] ) ? $dotenv['username'] : '' );
 	$form      = array(
@@ -476,7 +511,7 @@ function cif_viewer_rest_minimal_cif( WP_REST_Request $request ) {
 	foreach ( $form as $key => $value ) {
 		$body .= "--$boundary\r\nContent-Disposition: form-data; name=\"$key\"\r\n\r\n$value\r\n";
 	}
-	$body .= "--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$file_name\"\r\nContent-Type: chemical/x-cif\r\n\r\n$text\r\n--$boundary--\r\n";
+	$body .= "--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$file_name\"\r\nContent-Type: {$k['type']}\r\n\r\n$text\r\n--$boundary--\r\n";
 
 	$updated = cif_viewer_api_write(
 		CIF_VIEWER_UPLOAD_URL,
@@ -492,7 +527,7 @@ function cif_viewer_rest_minimal_cif( WP_REST_Request $request ) {
 	$old_uuids = array_column( isset( $file_field['files'] ) ? $file_field['files'] : array(), 'file_uuid' );
 	$after     = cif_viewer_field_files( $updated, $file_field['field_uuid'] );
 	if ( ! array_diff( array_column( $after, 'file_uuid' ), $old_uuids ) ) {
-		return cif_viewer_rest_error( 'The upload went through, but the new file is not in the Minimal CIF field, so nothing else was changed.', '', 502 );
+		return cif_viewer_rest_error( 'The upload went through, but the new file is not in the ' . $k['file_field'] . ' field, so nothing else was changed.', '', 502 );
 	}
 	$removed = 0;
 	foreach ( $after as $old ) {
@@ -501,7 +536,7 @@ function cif_viewer_rest_minimal_cif( WP_REST_Request $request ) {
 		}
 		$deleted = cif_viewer_api_write( CIF_VIEWER_FILE_URL . rawurlencode( $old['file_uuid'] ), 'DELETE', array(), null, $token, $token_source );
 		if ( is_wp_error( $deleted ) ) {
-			return cif_viewer_rest_error( 'The new file was uploaded, but the old minimal CIF (' . $old['original_name'] . ') could not be deleted.', $deleted->get_error_message(), 502 );
+			return cif_viewer_rest_error( 'The new file was uploaded, but the old ' . $k['label'] . ' (' . $old['original_name'] . ') could not be deleted.', $deleted->get_error_message(), 502 );
 		}
 		$updated = $deleted;
 		$removed++;
@@ -519,7 +554,7 @@ function cif_viewer_rest_minimal_cif( WP_REST_Request $request ) {
 		$token_source
 	);
 	if ( is_wp_error( $updated ) ) {
-		return cif_viewer_rest_error( 'The file was sent, but writing the Minimal CIF Contents failed.', $updated->get_error_message(), 502 );
+		return cif_viewer_rest_error( 'The file was sent, but writing the ' . $k['text_field'] . ' failed.', $updated->get_error_message(), 502 );
 	}
 	$stored = null;
 	foreach ( isset( $updated['fields'] ) ? $updated['fields'] : array() as $f ) {
@@ -531,7 +566,7 @@ function cif_viewer_rest_minimal_cif( WP_REST_Request $request ) {
 		return trim( str_replace( "\r\n", "\n", (string) $v ) );
 	};
 	if ( null === $stored || $normalize( $stored ) !== $normalize( $text ) ) {
-		return cif_viewer_rest_error( 'The file was sent, but the Minimal CIF Contents ODR stored is not the CIF that was sent.', '', 502 );
+		return cif_viewer_rest_error( 'The file was sent, but the ' . $k['text_field'] . ' ODR stored is not the ' . $k['what'] . ' that was sent.', '', 502 );
 	}
 	return rest_ensure_response(
 		array(
@@ -646,6 +681,18 @@ function cif_viewer_register_rest_routes() {
 	);
 	register_rest_route(
 		'odr-rruff-cifviewer/v1',
+		'/amc-file',
+		array(
+			'methods'             => 'POST',
+			'callback'            => 'cif_viewer_rest_amc_file',
+			// Writes to the database, so only admins, like minimal-cif.
+			'permission_callback' => function () {
+				return current_user_can( 'manage_options' );
+			},
+		)
+	);
+	register_rest_route(
+		'odr-rruff-cifviewer/v1',
 		'/symmetry',
 		array(
 			'methods'             => 'GET',
@@ -749,6 +796,7 @@ function cif_viewer_shortcode() {
 		'recordProxyUrl' => rest_url( 'odr-rruff-cifviewer/v1/record/' ),
 		'fileProxyUrl'   => rest_url( 'odr-rruff-cifviewer/v1/file/' ),
 		'minimalCifUrl'  => rest_url( 'odr-rruff-cifviewer/v1/minimal-cif' ),
+		'amcFileUrl'     => rest_url( 'odr-rruff-cifviewer/v1/amc-file' ),
 		'restNonce'      => wp_create_nonce( 'wp_rest' ),
 		// The metrics view's data (scripts/metrics.js), put in the plugin's data/ folder.
 		'metricsUrl'     => CIF_VIEWER_URL . 'data/metrics.json',
@@ -763,7 +811,7 @@ function cif_viewer_shortcode() {
 		<div class="cif-viewer-nav"><button id="viewToggle" class="cif-viewer-btn" type="button">CIF and AMC Metrics &rarr;</button></div>
 
 		<div id="converterView">
-			<h1>CIF Converter</h1>
+			<h1>AMCSD Toolkit</h1>
 
 			<div id="panel">
 				<div id="apiSection" hidden>
@@ -772,7 +820,7 @@ function cif_viewer_shortcode() {
 				</div>
 
 				<div id="output">
-					<h3>CIF &rarr; AMC Header</h3>
+					<h3>CIF &rarr; AMC</h3>
 					<label class="drop-zone">
 					  <input type="file" id="fileInput" accept=".cif,text/plain">
 					  <span class="drop-zone-prompt">Drag &amp; drop a .cif file here, or <span class="drop-zone-link">choose a file</span></span>
@@ -800,9 +848,8 @@ function cif_viewer_shortcode() {
 					<textarea id="amcHeaderOutput" readonly rows="1"></textarea>
 					<button id="copyHeaderBtn" class="cif-viewer-btn" type="button">Copy</button>
 					<button id="editHeaderBtn" data-edits="amcHeaderOutput" class="cif-viewer-btn" type="button">Edit</button>
-					<button id="sendHeaderBtn" hidden class="cif-viewer-btn" type="button">Send</button>
-					<p id="crystalSystemDisplay"></p>
-					<div id="sendHeaderStatus" hidden></div>
+					<button id="sendHeaderBtn" class="cif-viewer-btn" type="button" disabled>Send</button>
+					<div id="sendHeaderStatus"></div>
 				</div>
 
 				<div id="metricTensorSection" hidden>

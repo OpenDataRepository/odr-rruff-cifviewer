@@ -470,7 +470,7 @@ function fetchData() {
 function showView(metrics) {
   $('converterView').hidden = metrics;
   $('metricsView').hidden = !metrics;
-  $('viewToggle').textContent = metrics ? '← CIF Converter' : 'CIF and AMC Metrics →';
+  $('viewToggle').textContent = metrics ? '← AMCSD Toolkit' : 'CIF and AMC Metrics →';
   if (metrics) fetchData();
 }
 $('viewToggle').addEventListener('click', () => showView($('metricsView').hidden));

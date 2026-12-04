@@ -643,10 +643,6 @@ button {
   flex-shrink: 0;
 }
 
-#crystalSystemDisplay {
-  font-weight: bold;
-}
-
 .matrix-table {
   border-collapse: collapse;
   font-family: ui-monospace, Consolas, monospace;

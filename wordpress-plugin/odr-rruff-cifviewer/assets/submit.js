@@ -8,7 +8,6 @@
 // needs one) once it's ready; until then, submitting to it fails fast with a
 // clear "not configured" error instead of silently doing nothing or hanging.
 const SUBMIT_CONFIG = {
-  header: { url: '', apiKey: '' },
   amcToCif: { url: '', apiKey: '' },
   gMatrix: { url: '', apiKey: '' },
 };
@@ -28,13 +27,6 @@ async function submitToDestination(destination, payload) {
   });
   if (!res.ok) throw new Error(`Request failed: ${res.status} ${res.statusText}`);
   return res.json().catch(() => ({}));
-}
-
-// The generated AMC header text (name, authors, journal, title, locality,
-// database code, cell params + space group, atom table) plus enough
-// identifying metadata for the destination to know which record it's for.
-async function submitAmcHeader({ headerText, databaseCode, mineralName }) {
-  return submitToDestination('header', { databaseCode, mineralName, header: headerText });
 }
 
 // The converted file's full text (either direction - CIF built from an AMC,
